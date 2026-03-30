@@ -17,8 +17,7 @@ HEADERS = {
 }
 
 def get_sheet():
-    creds_json = os.environ.get("GOOGLE_CREDENTIALS")
-    creds_dict = json.loads(creds_json)
+    creds_dict = json.loads(os.environ.get("GOOGLE_CREDENTIALS"))
     scopes = ["https://www.googleapis.com/auth/spreadsheets"]
     creds = Credentials.from_service_account_info(creds_dict, scopes=scopes)
     client = gspread.authorize(creds)
@@ -31,15 +30,12 @@ def fetch_satis():
         soup = BeautifulSoup(r.text, "html.parser")
         items = soup.select("ul li")
         for i, li in enumerate(items):
-            text = li.get_text(strip=True)
-            if "Tam Alt" in text:
+            if "Tam Alt" in li.get_text(strip=True):
                 try:
-                    alis  = items[i+1].get_text(strip=True).replace(",", ".")
                     satis = items[i+2].get_text(strip=True).replace(",", ".")
-                    return float(alis), float(satis)
+                    return float(satis)
                 except:
                     pass
-        # fallback
         candidates = []
         for li in items:
             t = li.get_text(strip=True).replace(",", ".")
@@ -50,64 +46,39 @@ def fetch_satis():
             except:
                 pass
         if len(candidates) >= 2:
-            return candidates[0], candidates[1]
+            return candidates[1]
     except Exception as e:
         print(f"Fetch error: {e}")
-    return None, None
-
-def init_sheet(ws):
-    ws.clear()
-    ws.update("A1:F1", [["#", "Tarih", "Saat", "Alış (TL)", "Satış (TL)", "Durum"]])
-    # Header formatting
-    ws.format("A1:F1", {
-        "backgroundColor": {"red": 0.788, "green": 0.655, "blue": 0.298},
-        "textFormat": {"bold": True, "foregroundColor": {"red": 1, "green": 1, "blue": 1}, "fontSize": 11},
-        "horizontalAlignment": "CENTER"
-    })
-    ws.freeze(rows=1)
+    return None
 
 def main():
     print("Connecting to Google Sheets...")
     ws = get_sheet()
-    init_sheet(ws)
-    print("Sheet ready. Tracking Tam Altın Satış...")
+    ws.clear()
 
-    row = 2
-    prev_satis = None
+    # Just a label in A1 and the live price in B1
+    ws.update("A1", [["Tam Altın Satış (TL)"]])
+    ws.format("A1", {
+        "textFormat": {"bold": True, "fontSize": 14},
+        "horizontalAlignment": "CENTER"
+    })
+    ws.format("B1", {
+        "textFormat": {"bold": True, "fontSize": 24, "foregroundColor": {"red": 0.13, "green": 0.55, "blue": 0.13}},
+        "horizontalAlignment": "CENTER"
+    })
+    ws.column_dimensions = None  # reset
+    # Widen columns
+    ws.update("A1", [["Tam Altın Satış (TL)"]])
+
+    print("Sheet ready. Updating single cell...")
 
     while True:
-        alis, satis = fetch_satis()
+        satis = fetch_satis()
         if satis is not None:
-            now = datetime.now()
-            if prev_satis is None:
-                durum = "▶ Başlangıç"
-            elif satis > prev_satis:
-                durum = f"▲ +{satis - prev_satis:.2f}"
-            elif satis < prev_satis:
-                durum = f"▼ -{prev_satis - satis:.2f}"
-            else:
-                durum = "= Değişmedi"
-
-            ws.append_row([
-                row - 1,
-                now.strftime("%d.%m.%Y"),
-                now.strftime("%H:%M:%S"),
-                alis,
-                satis,
-                durum
-            ])
-
-            # Color row green/red based on change
-            if prev_satis is not None and satis != prev_satis:
-                color = {"red": 0.839, "green": 0.961, "blue": 0.839} if satis > prev_satis else {"red": 0.98, "green": 0.843, "blue": 0.843}
-                ws.format(f"A{row}:F{row}", {"backgroundColor": color})
-
-            print(f"[{now.strftime('%H:%M:%S')}] Alış: {alis:,.2f} TL | Satış: {satis:,.2f} TL | {durum}")
-            prev_satis = satis
-            row += 1
+            ws.update("B1", [[satis]])
+            print(f"[{datetime.now().strftime('%H:%M:%S')}] Updated → {satis:,.2f} TL")
         else:
-            print(f"[{datetime.now().strftime('%H:%M:%S')}] Could not fetch price, retrying...")
-
+            print(f"[{datetime.now().strftime('%H:%M:%S')}] Could not fetch, retrying...")
         time.sleep(INTERVAL)
 
 if __name__ == "__main__":
